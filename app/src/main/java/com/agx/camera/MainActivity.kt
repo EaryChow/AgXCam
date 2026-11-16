@@ -832,6 +832,18 @@ class MainActivity : AppCompatActivity() {
             outputDither = outputDitherCheckbox.isChecked
             previewResPrefs.edit().putBoolean(PREF_OUTPUT_DITHER, outputDither).apply()
         }
+        // BURST_HOOK (compile flag: -PenableMultiExposureBurst).
+        // Disabled after the test APK build. To rebuild the burst collector,
+        // uncomment this block and the shutter block, then pass the flag. The
+        // controls live in the Developer Settings section, not at the top.
+        /*
+        com.agx.camera.burst.BurstFeature.installSettings(
+            this,
+            findViewById<LinearLayout>(R.id.developer_burst_settings_container),
+            previewResPrefs
+        )
+        */
+        // BURST_HOOK_END
         // Cold start with protection already off and the battery already warm:
         // derive the tier + render the corner strip immediately instead of
         // waiting for the next temperature callback (which may be seconds away).
@@ -934,6 +946,45 @@ class MainActivity : AppCompatActivity() {
             isCapturing = true
 
             val session = buildCaptureSession()
+
+            // BURST_HOOK (compile flag: -PenableMultiExposureBurst).
+            // Disabled after the test APK build. To rebuild the burst collector,
+            // uncomment this block and the developer-settings block, then pass
+            // the flag.
+            /*
+            val aeCompProgress = evSeekBarVertical.progress
+            if (com.agx.camera.burst.BurstFeature.startIfEnabled(
+                    activity = this,
+                    prefs = previewResPrefs,
+                    camera2Manager = camera2Manager,
+                    lensManager = lensManager,
+                    previewRenderer = previewRenderer,
+                    session = session,
+                    shutterController = shutterController,
+                    autofocusController = autofocusController,
+                    mainHandler = mainHandler,
+                    isManualMode = isManualMode,
+                    restoreAutoExposure = {
+                        camera2Manager.setAutoExposure()
+                        setExposureCompFromProgress(aeCompProgress)
+                    },
+                    restoreManualExposure = { iso, ns ->
+                        camera2Manager.setManualExposure(iso, ns)
+                    },
+                    onDone = {
+                        isCapturing = false
+                        finishingCaptureOverlay.visibility = View.GONE
+                        if (pendingPauseCleanup) {
+                            pendingPauseCleanup = false
+                            performCleanup()
+                        }
+                    }
+                )) {
+                finishingCaptureOverlay.visibility = View.VISIBLE
+                return@setOnClickListener
+            }
+            */
+            // BURST_HOOK_END
 
             val thumbnailLatch = CountDownLatch(1)
             val thumbnailRef = java.util.concurrent.atomic.AtomicReference<Bitmap?>(null)

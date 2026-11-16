@@ -11,6 +11,13 @@ val localProperties = Properties().apply {
 val vulkanProbeEnabled = project.hasProperty("enableVulkanProbe")
 val vulkanProbeNdkPath = localProperties.getProperty("vulkanProbe.ndkPath")
 
+// TEMPORARY multi-exposure RAW burst capture. The flag is opt-in and off for
+// the default build. Pass -PenableMultiExposureBurst to compile the optional
+// source set and its tests. To expose the collector:
+//   1. uncomment the developer_burst_settings_container in activity_main.xml;
+//   2. uncomment both BURST_HOOK blocks in MainActivity.
+val multiExposureBurstEnabled = project.hasProperty("enableMultiExposureBurst")
+
 android {
     namespace = "com.agx.camera"
     compileSdk {
@@ -95,6 +102,12 @@ android {
                 path = file("src/main/cpp/vulkan/Android.mk")
             }
         }
+    }
+
+    if (multiExposureBurstEnabled) {
+        sourceSets.getByName("main").kotlin.srcDir("src/multiExposureBurst/java")
+        // Burst-only tests are compiled only when the implementation exists.
+        sourceSets.getByName("test").kotlin.srcDir("src/multiExposureBurstTest/java")
     }
 
     if (project.hasProperty("enableNativeJpeg")) {

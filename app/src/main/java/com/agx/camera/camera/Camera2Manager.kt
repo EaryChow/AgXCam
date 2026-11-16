@@ -1693,6 +1693,13 @@ CaptureRequest.CONTROL_AWB_MODE_SHADE -> "SHADE"
     @Volatile
     private var lastTotalResult: TotalCaptureResult? = null
 
+    // The RAW reader and the result callback are separate queues. A small
+    // result ring lets a burst pair the returned image with the result that
+    // carries its sensor timestamp instead of assuming lastTotalResult is the
+    // same frame.
+    private val resultRingLock = Any()
+    private val resultRing = java.util.ArrayDeque<TotalCaptureResult>(12)
+
     fun lastCaptureResult(): TotalCaptureResult? = lastTotalResult
 
     /** Latch the next RAW_SENSOR frame from the continuously-running raw
@@ -1718,9 +1725,52 @@ CaptureRequest.CONTROL_AWB_MODE_SHADE -> "SHADE"
         }
     }
 
+    /** Latch the next RAW frame and return the result whose SENSOR_TIMESTAMP
+     *  matches it. Falls back to the latest result when the HAL timestamps are
+     *  not directly comparable; the caller still validates ISO/exposure before
+     *  writing the frame. The caller owns and must close the image. */
+    fun grabRawFrameWithResult(timeoutMs: Long = 1500): Pair<Image, TotalCaptureResult>? {
+        val reader = rawReader ?: return null
+        val latch = CountDownLatch(1)
+        reader.setOnImageAvailableListener({ latch.countDown() }, backgroundHandler)
+        return try {
+            val ok = latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+            if (!ok) {
+                CrashLogger.log(TAG, "grabRawFrameWithResult timed out")
+                null
+            } else {
+                val image = reader.acquireLatestImage() ?: return null
+                val matched = synchronized(resultRingLock) {
+                    resultRing.lastOrNull { result ->
+                        val timestamp = result.get(CaptureResult.SENSOR_TIMESTAMP)
+                        timestamp != null &&
+                            kotlin.math.abs(timestamp - image.timestamp) <= RESULT_MATCH_NS
+                    }
+                }
+                val result = matched ?: lastTotalResult
+                if (result == null) {
+                    image.close()
+                    null
+                } else {
+                    image to result
+                }
+            }
+        } finally {
+            reader.setOnImageAvailableListener(rawListener, backgroundHandler)
+        }
+    }
+
+    private fun rememberResult(result: TotalCaptureResult) {
+        synchronized(resultRingLock) {
+            resultRing.addLast(result)
+            while (resultRing.size > RESULT_RING_SIZE) resultRing.removeFirst()
+        }
+    }
+
     private val aeReadoutCallback = object : CameraCaptureSession.CaptureCallback() {
         override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
             lastTotalResult = result
+            rememberResult(result)
             val afState = result.get(CaptureResult.CONTROL_AF_STATE)
             val lensFocusD = result.get(CaptureResult.LENS_FOCUS_DISTANCE)
             if (lensFocusD != null && !isManualFocus && afState != CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN &&
@@ -1846,6 +1896,10 @@ CaptureRequest.CONTROL_AWB_MODE_SHADE -> "SHADE"
 
     companion object {
         private const val TAG = "Camera2Manager"
+        private const val RESULT_RING_SIZE = 12
+
+        /** RAW Image.timestamp and SENSOR_TIMESTAMP are normally identical. */
+        private const val RESULT_MATCH_NS = 2_000_000L
 
         private fun fmt(v: Float): String = String.format("%.3f", v)
 

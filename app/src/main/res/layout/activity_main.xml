@@ -1301,6 +1301,16 @@
                 android:layout_marginBottom="8dp"
                 android:visibility="gone" />
 
+            <!-- TEMPORARY multi-exposure burst controls. Disabled with the
+                 compiler switch; uncomment together with the BURST_HOOK blocks.
+            <LinearLayout
+                android:id="@+id/developer_burst_settings_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone" />
+            -->
+
             <!-- Attachments for the debug log export below. -->
             <LinearLayout
                 android:layout_width="match_parent"
